@@ -1,0 +1,268 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject HttpClient HttpClient
+
+<MudThemeProvider Theme="_blacklightTheme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout Class="workbench-layout">
+    <MudAppBar Color="Color.Primary" Elevation="0" Class="brand-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       OnClick="ToggleDrawer"
+                       Class="brand-menu-button" />
+
+        <a href="/" class="brand-lockup" aria-label="Blacklight Dynamics 365 Workbench home">
+            <img src="https://pbs.twimg.com/profile_images/1265212439773282305/hffDO4_D_400x400.jpg"
+                 alt="Blacklight logo"
+                 class="brand-mark" />
+
+            <span class="brand-copy">
+                <span class="brand-eyebrow">Blacklight Software Ltd.</span>
+                <span class="brand-title">Dynamics 365 Workbench</span>
+            </span>
+        </a>
+
+        <div class="appbar-center-logo-wrap" aria-hidden="true">
+            <img src="/images/Microsoft-logo.png"
+                 alt=""
+                 class="appbar-center-logo"
+                 width="24"
+                 height="24" />
+        </div>
+
+        <MudSpacer />
+        <div class="appbar-mark-wrap">
+            <img src="/images/navbar-platform-mark.png"
+                 alt="Power Platform style ribbon mark"
+                 class="appbar-mark"
+                 width="36"
+                 height="36" />
+        </div>
+
+        <div class="user-info-wrap">
+            <MudText Typo="Typo.body2" Class="user-name">@_userName</MudText>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Inherit"
+                       Size="Size.Small"
+                       Class="logout-button"
+                       OnClick="Logout">
+                Sign Out
+            </MudButton>
+        </div>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen"
+               Anchor="Anchor.Left"
+               Variant="DrawerVariant.Temporary"
+               Elevation="1"
+               Width="280px"
+               Class="workbench-drawer">
+        <div class="drawer-header">
+            <div class="brand-lockup brand-lockup--drawer">
+                <img src="https://pbs.twimg.com/profile_images/1265212439773282305/hffDO4_D_400x400.jpg"
+                     alt="Blacklight logo"
+                     class="brand-mark brand-mark--drawer" />
+
+                <div class="brand-copy brand-copy--drawer">
+                    <MudText Typo="Typo.h6" Class="brand-title brand-title--drawer">Dynamics 365 Workbench</MudText>
+                    <MudText Typo="Typo.body2" Class="drawer-subtitle">Blacklight Power Platform Toolkit</MudText>
+                </div>
+            </div>
+        </div>
+
+        <MudNavMenu Dense="true" Class="drawer-nav">
+            <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@GetDrawerDotIcon(DrawerPage.ExportSolution)" IconColor="Color.Primary">
+                Export Solution
+            </MudNavLink>
+            <MudNavLink Href="/solution-explorer" Icon="@GetDrawerDotIcon(DrawerPage.ViewSolutions)" IconColor="Color.Primary">
+                View Solutions
+            </MudNavLink>
+            <MudNavLink Href="/tenant-solutions" Icon="@GetDrawerDotIcon(DrawerPage.CompareEnvironments)" IconColor="Color.Primary">
+                Compare Environments
+            </MudNavLink>
+            <MudNavLink Href="/solution-explorer?source=workbench" Icon="@GetDrawerDotIcon(DrawerPage.ImportSolutions)" IconColor="Color.Primary">
+                Import Solutions
+            </MudNavLink>
+        </MudNavMenu>
+    </MudDrawer>
+
+    <MudMainContent Class="workbench-main">
+        <MudContainer MaxWidth="MaxWidth.False" Class="main-shell">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    private enum DrawerPage
+    {
+        ExportSolution,
+        ViewSolutions,
+        CompareEnvironments,
+        ImportSolutions
+    }
+
+    private string _userName = "User";
+
+    private static readonly MudTheme _blacklightTheme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#9E2F84",
+            PrimaryContrastText = Colors.Shades.White,
+            Secondary = "#9E2F84",
+            SecondaryContrastText = Colors.Shades.White,
+            AppbarBackground = "#9E2F84",
+            AppbarText = Colors.Shades.White,
+            DrawerBackground = Colors.Shades.White,
+            DrawerText = "#351A2C",
+            Background = "#FCF7FB",
+            Surface = Colors.Shades.White,
+            TextPrimary = "#261520",
+            TextSecondary = "#6F5967",
+            ActionDefault = "#7C1F67"
+        },
+        LayoutProperties = new LayoutProperties
+        {
+            DefaultBorderRadius = "12px"
+        }
+    };
+
+    private bool _drawerOpen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await LoadUserInfo();
+    }
+
+    private async Task LoadUserInfo()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user?.Identity?.IsAuthenticated ?? false)
+        {
+            var fullName = user.FindFirst("name")?.Value ?? user.Identity.Name ?? "User";
+            _userName = fullName;
+        }
+    }
+
+    private void Logout()
+    {
+        Navigation.NavigateTo("api/auth/logout", forceLoad: true);
+    }
+
+    private void ToggleDrawer()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_drawerOpen)
+        {
+            return;
+        }
+
+        _drawerOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string GetDrawerDotIcon(DrawerPage page) =>
+        IsDrawerPageActive(page)
+            ? Icons.Material.Filled.RadioButtonChecked
+            : Icons.Material.Filled.RadioButtonUnchecked;
+
+    private bool IsDrawerPageActive(DrawerPage page)
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var path = uri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+        if (path.Length == 0)
+        {
+            path = "/";
+        }
+
+        var source = GetQueryValue(uri, "source");
+
+        return page switch
+        {
+            DrawerPage.ExportSolution => path == "/",
+            DrawerPage.ViewSolutions => path == "/solution-explorer" && !string.Equals(source, "workbench", StringComparison.OrdinalIgnoreCase),
+            DrawerPage.CompareEnvironments => path == "/tenant-solutions",
+            DrawerPage.ImportSolutions => path == "/solution-explorer" && string.Equals(source, "workbench", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+    }
+
+    private static string? GetQueryValue(Uri uri, string key)
+    {
+        if (string.IsNullOrWhiteSpace(uri.Query))
+        {
+            return null;
+        }
+
+        var query = uri.Query.AsSpan();
+        if (query.Length > 0 && query[0] == '?')
+        {
+            query = query[1..];
+        }
+
+        foreach (var pair in query.ToString().Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (!string.Equals(parts[0], key, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return parts.Length > 1 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
+        }
+
+        return null;
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}
+
+<style>
+.user-info-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-right: 16px;
+}
+
+.user-name {
+    color: white;
+    white-space: nowrap;
+}
+
+.logout-button {
+    min-width: 100px;
+    border-radius: 20px;
+    background-color: rgba(255, 255, 255, 0.8);
+    color: #9E2F84;
+    transition: background-color 0.3s ease;
+}
+
+.logout-button:hover {
+    background-color: rgba(255, 255, 255, 0.95);
+}
+</style>

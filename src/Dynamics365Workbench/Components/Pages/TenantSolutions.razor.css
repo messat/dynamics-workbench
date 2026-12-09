@@ -1,0 +1,37 @@
+.tenant-solutions-header,
+.tenant-solutions-toolbar {
+    gap: 1rem;
+}
+
+.tenant-solution-search {
+    min-width: min(100%, 360px);
+}
+
+.tenant-solutions-table ::deep .mud-table-container {
+    overflow-x: auto;
+}
+
+.tenant-solution-description {
+    display: inline-block;
+    max-width: 34ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+}
+
+.tenant-wrap-text {
+    word-break: break-word;
+}
+
+.tenant-export-button {
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .tenant-solutions-header,
+    .tenant-solutions-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}

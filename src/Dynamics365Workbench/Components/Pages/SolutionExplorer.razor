@@ -1,0 +1,860 @@
+@page "/solution-explorer"
+@using Dynamics365Workbench.Services.SolutionExplorer
+@using Dynamics365Workbench.Services.PowerPlatform
+@using Dynamics365Workbench.Models
+@using Dynamics365Workbench.Components.Dialogs
+@inject ISolutionExplorerStateService ExplorerState
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject IOptions<PowerPlatformOptions> PowerPlatformOptionsAccessor
+@inject IDialogService DialogService
+
+<PageTitle>@ExplorerHeading</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="workflow-page-header">
+        <div>
+            <MudText Typo="Typo.h4" Class="mb-0">@ExplorerHeading</MudText>
+            <MudText Typo="Typo.body2" Class="muted-text">
+                @ExplorerSubtitle
+            </MudText>
+        </div>
+
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="RefreshCurrentView">
+                Refresh
+            </MudButton>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Home"
+                       Href="@BackButtonHref">
+                @BackButtonLabel
+            </MudButton>
+        </MudStack>
+    </MudStack>
+
+    @if (ExplorerState.Error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+            @ExplorerState.Error
+        </MudAlert>
+    }
+    else if (ExplorerState.Directory is not null)
+    {
+        <MudPaper Class="section-card">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.caption" Class="muted-text">@PrimaryRootLabel</MudText>
+                    <MudText Typo="Typo.body2" Class="wrap-long-path">@ExplorerState.Directory.RepositoryRoot</MudText>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.caption" Class="muted-text">@SecondaryRootLabel</MudText>
+                    <MudText Typo="Typo.body2" Class="wrap-long-path">@ExplorerState.Directory.SolutionsRoot</MudText>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" lg="5" xl="4">
+                <MudPaper Class="section-card solution-browser-panel">
+                    <MudStack Spacing="2">
+                        <div>
+                            <MudText Typo="Typo.h6">Folder browser</MudText>
+                            <MudText Typo="Typo.body2" Class="muted-text wrap-long-path">
+                                Current folder: @CurrentFolderLabel
+                            </MudText>
+                        </div>
+
+                        <div class="solution-breadcrumbs">
+                            @foreach (var breadcrumb in ExplorerState.Directory.Breadcrumbs)
+                            {
+                                <button type="button"
+                                        class="solution-breadcrumb"
+                                        @onclick="() => OpenFolder(breadcrumb.RelativePath)">
+                                    @breadcrumb.Name
+                                </button>
+                            }
+                        </div>
+
+                        <div class="solution-folder-stats">
+                            <span class="hero-pill">@($"{ExplorerState.GetFolderCount():N0} folders")</span>
+                            <span class="hero-pill">@($"{ExplorerState.GetFileCount():N0} files")</span>
+                            <span class="hero-pill">@($"{ExplorerState.GetXmlFileCount():N0} xml")</span>
+                        </div>
+
+                        @if (ExplorerState.Directory.Items.Count == 0)
+                        {
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                This folder is empty.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <div class="explorer-list">
+                                @foreach (var item in ExplorerState.Directory.Items)
+                                {
+                                    <div class="@GetExplorerRowClass(item)">
+                                        <button type="button"
+                                                class="explorer-row-main"
+                                                @onclick="() => OpenItem(item)">
+                                            <span class="explorer-row-icon">
+                                                <MudIcon Icon="@ExplorerState.GetItemIcon(item)"
+                                                         Color="@GetItemIconColor(item)"
+                                                         Size="Size.Medium" />
+                                            </span>
+
+                                            <span class="explorer-row-copy">
+                                                <span class="explorer-row-title">@item.Name</span>
+                                                <span class="explorer-row-subtitle">@BuildItemSubtitle(item)</span>
+                                            </span>
+
+                                            <span class="explorer-row-date">@item.LastModified.ToLocalTime().ToString("g")</span>
+                                        </button>
+
+                                        @if (CanPackTopLevelSolutionFolder(item) || CanDeleteUnpackedRootFolder(item))
+                                        {
+                                            <MudStack Class="explorer-row-actions" Spacing="1">
+                                                @if (CanPackTopLevelSolutionFolder(item))
+                                                {
+                                                    <MudTooltip Text="Pack this solution as an unmanaged zip">
+                                                        <MudButton Variant="Variant.Outlined"
+                                                                   Color="Color.Primary"
+                                                                   Size="Size.Small"
+                                                                   StartIcon="@Icons.Material.Filled.Archive"
+                                                                   Class="explorer-row-action explorer-row-action--pack"
+                                                                   Disabled="@ExplorerState.IsPacking"
+                                                                   FullWidth="true"
+                                                                   OnClick="@(() => RunPackSolutionAsync(item.RelativePath))">
+                                                            @(IsPackingSolution(item.RelativePath) ? "Packing..." : "Pack")
+                                                        </MudButton>
+                                                    </MudTooltip>
+                                                }
+
+                                                @if (CanPackTopLevelSolutionFolder(item))
+                                                {
+                                                    <MudTooltip Text="Import this solution to a Power Platform environment">
+                                                        <MudButton Variant="Variant.Outlined"
+                                                                   Color="Color.Secondary"
+                                                                   Size="Size.Small"
+                                                                   StartIcon="@Icons.Material.Filled.Upload"
+                                                                   Class="explorer-row-action explorer-row-action--import"
+                                                                   Disabled="@ExplorerState.IsPacking"
+                                                                   FullWidth="true"
+                                                                   OnClick="@(async () => await OpenImportDialogAsync(item.RelativePath, item.Name))">
+                                                            @(IsPackingSolution(item.RelativePath) ? "Packing..." : "Import")
+                                                        </MudButton>
+                                                    </MudTooltip>
+                                                }
+
+                                                @if (CanDeleteUnpackedRootFolder(item))
+                                                {
+                                                    <MudTooltip Text="Delete this local unpacked solution folder">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                                       Color="Color.Error"
+                                                                       Size="Size.Small"
+                                                                       Class="explorer-row-action explorer-row-action--delete"
+                                                                       title="Delete unpacked folder"
+                                                                       OnClick="@(() => DeleteUnpackedFolderAsync(item))" />
+                                                    </MudTooltip>
+                                                }
+                                            </MudStack>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </MudStack>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" lg="7" xl="8">
+                <MudStack Spacing="3">
+                    @if (ShowPackPanel)
+                    {
+                        <MudPaper Class="section-card solution-pack-panel">
+                            <MudStack Spacing="3">
+                                <div>
+                                    <MudText Typo="Typo.h6">Pack activity</MudText>
+                                    <MudText Typo="Typo.body2" Class="muted-text">
+                                        Use the <strong>Pack</strong> button on a top-level solution card in the folder browser.
+                                        The workbench runs the existing <strong>Pack-Solution.ps1</strong> script in your connected repo
+                                        and packages the selected solution as <strong>@DefaultPackPackageType</strong>. The script writes the packed zip
+                                        into your Windows <strong>Downloads</strong> folder.
+                                    </MudText>
+                                </div>
+
+                                @if (TopLevelSolutionFolders.Count == 0)
+                                {
+                                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                                        No top-level solution folders were found under the current <strong>@RootFolderName</strong> root.
+                                    </MudAlert>
+                                }
+                                else if (!ExplorerState.IsPacking && ExplorerState.PackResult is null)
+                                {
+                                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                        Choose <strong>Pack</strong> on one of the solution cards to start an unmanaged pack.
+                                    </MudAlert>
+                                }
+
+                                @if (ExplorerState.IsPacking)
+                                {
+                                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                                }
+
+                                @if (ExplorerState.PackResult is not null || ExplorerState.IsPacking)
+                                {
+                                    <MudAlert Severity="@ExplorerState.GetPackAlertSeverity()" Variant="Variant.Outlined">
+                                        @BuildPackStatusMessage()
+                                    </MudAlert>
+
+                                    @if (ExplorerState.PackResult is not null)
+                                    {
+                                        <MudGrid Spacing="2">
+                                            <MudItem xs="12" md="4">
+                                                <MudPaper Class="solution-summary-card">
+                                                    <MudText Typo="Typo.caption" Class="muted-text">Solution folder</MudText>
+                                                    <MudText Typo="Typo.body2">@ExplorerState.PackResult.SolutionName</MudText>
+                                                </MudPaper>
+                                            </MudItem>
+                                            <MudItem xs="12" md="4">
+                                                <MudPaper Class="solution-summary-card">
+                                                    <MudText Typo="Typo.caption" Class="muted-text">Package type</MudText>
+                                                    <MudText Typo="Typo.body2">@ExplorerState.PackResult.PackageType</MudText>
+                                                </MudPaper>
+                                            </MudItem>
+                                            <MudItem xs="12" md="4">
+                                                <MudPaper Class="solution-summary-card">
+                                                    <MudText Typo="Typo.caption" Class="muted-text">Output zip</MudText>
+                                                    <MudText Typo="Typo.body2" Class="wrap-long-path">@DisplayPackOutputPath</MudText>
+                                                </MudPaper>
+                                            </MudItem>
+                                        </MudGrid>
+                                    }
+
+                                    <MudExpansionPanels>
+                                        <MudExpansionPanel Text="@(ExplorerState.IsPacking ? "Pack log (live)" : "Pack log")" @bind-Expanded="ExplorerState.PackLogPanelExpanded">
+                                            <div class="script-log script-log--colored execution-log-scroll">
+                                                @if (ExplorerState.PackLogLines.Count == 0 && ExplorerState.IsPacking)
+                                                {
+                                                    <div class="log-line log-line--neutral">Waiting for output from the pack script…</div>
+                                                }
+                                                else if (ExplorerState.PackLogLines.Count == 0 && ExplorerState.PackResult is not null)
+                                                {
+                                                    <div class="log-line log-line--neutral">The pack script did not emit any console output.</div>
+                                                }
+                                                else
+                                                {
+                                                    @foreach (var entry in ExplorerState.PackLogLines)
+                                                    {
+                                                        <div class="@GetPackLogLineClass(entry)">@entry.Line</div>
+                                                    }
+                                                }
+                                            </div>
+                                        </MudExpansionPanel>
+                                    </MudExpansionPanels>
+                                }
+                            </MudStack>
+                        </MudPaper>
+                    }
+
+                    @if (ExplorerState.SelectedFile is null)
+                    {
+                        <MudPaper Class="section-card solution-preview-panel">
+                            <MudStack Spacing="3">
+                                <div>
+                                    <MudText Typo="Typo.h6">Preview panel</MudText>
+                                    <MudText Typo="Typo.body2" Class="muted-text">
+                                        Choose an XML file from the browser to see a structured summary, human-readable tables, and a prettified raw preview.
+                                    </MudText>
+                                </div>
+
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                    @PreviewPanelInfoText
+                                </MudAlert>
+
+                                @if (ExplorerState.GetCurrentFolderXmlFiles().Count > 0)
+                                {
+                                    <div>
+                                        <MudText Typo="Typo.subtitle2">XML files in this folder</MudText>
+                                        <div class="quick-file-list">
+                                            @foreach (var xmlFile in ExplorerState.GetCurrentFolderXmlFiles())
+                                            {
+                                                <button type="button"
+                                                        class="quick-file-button"
+                                                        @onclick="() => OpenItem(xmlFile)">
+                                                    <MudIcon Icon="@Icons.Material.Filled.Code" Size="Size.Small" />
+                                                    <span>@xmlFile.Name</span>
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </MudStack>
+                        </MudPaper>
+                    }
+                    else
+                    {
+                        <MudPaper Class="section-card solution-preview-panel">
+                            <MudStack Spacing="3">
+                                <div>
+                                    <MudText Typo="Typo.h5">@ExplorerState.SelectedFile.Name</MudText>
+                                    <MudText Typo="Typo.body2" Class="muted-text wrap-long-path">
+                                        @ExplorerState.SelectedFile.Kind
+                                    </MudText>
+                                </div>
+
+                                <MudGrid Spacing="2">
+                                    <MudItem xs="12" md="6">
+                                        <MudPaper Class="solution-summary-card">
+                                            <MudText Typo="Typo.caption" Class="muted-text">Relative path</MudText>
+                                            <MudText Typo="Typo.body2" Class="wrap-long-path">@ExplorerState.SelectedFile.RelativePath</MudText>
+                                        </MudPaper>
+                                    </MudItem>
+                                    <MudItem xs="12" md="3">
+                                        <MudPaper Class="solution-summary-card">
+                                            <MudText Typo="Typo.caption" Class="muted-text">Size</MudText>
+                                            <MudText Typo="Typo.body2">@FormatFileSize(ExplorerState.SelectedFile.SizeBytes)</MudText>
+                                        </MudPaper>
+                                    </MudItem>
+                                    <MudItem xs="12" md="3">
+                                        <MudPaper Class="solution-summary-card">
+                                            <MudText Typo="Typo.caption" Class="muted-text">Last modified</MudText>
+                                            <MudText Typo="Typo.body2">@ExplorerState.SelectedFile.LastModified.ToLocalTime().ToString("g")</MudText>
+                                        </MudPaper>
+                                    </MudItem>
+                                </MudGrid>
+
+                                @if (ExplorerState.IsComparisonExpanded)
+                                {
+                                    <div class="compare-panel-backdrop" @onclick="ToggleComparisonExpanded"></div>
+                                }
+
+                                <MudPaper Class="@GetComparePanelClass()">
+                                    <MudStack Spacing="3" Class="@GetComparePanelStackClass()">
+                                        <div class="compare-panel-header">
+                                            <div>
+                                                <MudText Typo="Typo.h6">Compare with matching file path</MudText>
+                                                <MudText Typo="Typo.body2" Class="muted-text">
+                                                    Find the same relative file path in another top-level solution folder under <strong>@RootFolderName</strong> and compare them side by side.
+                                                    For XML files, a human-friendly change summary appears above the existing full-file diff.
+                                                    Added lines stay green, removed lines stay red, and unchanged lines remain neutral.
+                                                </MudText>
+                                            </div>
+                                        </div>
+
+                                        @if (ExplorerState.CompareCandidates.Count == 0)
+                                        {
+                                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                                No matching file path was found in another top-level solution folder under <strong>@RootFolderName</strong>.
+                                            </MudAlert>
+                                        }
+                                        else
+                                        {
+                                            <MudGrid Spacing="2">
+                                                <MudItem xs="12" md="9">
+                                                    <MudSelect T="string"
+                                                               Label="Compare against"
+                                                               Variant="Variant.Outlined"
+                                                               @bind-Value="ExplorerState.SelectedCompareFilePath">
+                                                        @foreach (var candidate in ExplorerState.CompareCandidates)
+                                                        {
+                                                            <MudSelectItem T="string" Value="@candidate.RelativePath">@candidate.RelativePath</MudSelectItem>
+                                                        }
+                                                    </MudSelect>
+                                                </MudItem>
+
+                                                <MudItem xs="12" md="3">
+                                                    <MudButton Disabled="@DisableCompareButton"
+                                                               Variant="Variant.Filled"
+                                                               Color="Color.Secondary"
+                                                               FullWidth="true"
+                                                               StartIcon="@Icons.Material.Filled.CompareArrows"
+                                                               OnClick="RunComparison">
+                                                        Compare
+                                                    </MudButton>
+                                                </MudItem>
+                                            </MudGrid>
+                                        }
+
+                                        @if (ExplorerState.ComparisonError is not null)
+                                        {
+                                            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                                                @ExplorerState.ComparisonError
+                                            </MudAlert>
+                                        }
+                                        else if (ExplorerState.Comparison is not null)
+                                        {
+                                            <MudGrid Spacing="2">
+                                                <MudItem xs="12" md="4">
+                                                    <MudPaper Class="solution-summary-card">
+                                                        <MudText Typo="Typo.caption" Class="muted-text">Changed lines</MudText>
+                                                        <MudText Typo="Typo.body2">@ExplorerState.Comparison.ChangedCount</MudText>
+                                                    </MudPaper>
+                                                </MudItem>
+                                                <MudItem xs="12" md="4">
+                                                    <MudPaper Class="solution-summary-card">
+                                                        <MudText Typo="Typo.caption" Class="muted-text">Added lines</MudText>
+                                                        <MudText Typo="Typo.body2">@ExplorerState.Comparison.AddedCount</MudText>
+                                                    </MudPaper>
+                                                </MudItem>
+                                                <MudItem xs="12" md="4">
+                                                    <MudPaper Class="solution-summary-card">
+                                                        <MudText Typo="Typo.caption" Class="muted-text">Removed lines</MudText>
+                                                        <MudText Typo="Typo.body2">@ExplorerState.Comparison.RemovedCount</MudText>
+                                                    </MudPaper>
+                                                </MudItem>
+                                            </MudGrid>
+
+                                            @if (ExplorerState.Comparison.StructuredXmlComparison is not null)
+                                            {
+                                                <MudPaper Class="xml-table-card xml-structured-compare-card">
+                                                    <MudStack Spacing="3">
+                                                        <div>
+                                                            <MudText Typo="Typo.h6">Human-friendly XML changes</MudText>
+                                                            <MudText Typo="Typo.body2" Class="muted-text">
+                                                                This structured view highlights the XML summary fields and extracted table rows that changed.
+                                                                The existing raw XML comparison stays below.
+                                                            </MudText>
+                                                        </div>
+
+                                                        @if (!ExplorerState.Comparison.StructuredXmlComparison.HasDifferences)
+                                                        {
+                                                            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                                                                No differences were detected in the human-friendly XML summary we extract.
+                                                                The raw XML comparison below still shows any lower-level XML changes.
+                                                            </MudAlert>
+                                                        }
+                                                        else
+                                                        {
+                                                            @if (ExplorerState.Comparison.StructuredXmlComparison.SummaryDifferences.Count > 0)
+                                                            {
+                                                                <div>
+                                                                    <MudText Typo="Typo.subtitle1">Summary changes</MudText>
+                                                                    <div class="xml-structured-wrapper">
+                                                                        <table class="xml-structured-summary-table">
+                                                                            <thead>
+                                                                                <tr>
+                                                                                    <th>Field</th>
+                                                                                    <th>Current file</th>
+                                                                                    <th>Compared file</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody>
+                                                                                @foreach (var difference in ExplorerState.Comparison.StructuredXmlComparison.SummaryDifferences)
+                                                                                {
+                                                                                    <tr>
+                                                                                        <td class="xml-structured-label-cell">@difference.Label</td>
+                                                                                        <td>
+                                                                                            <div class="@GetStructuredXmlSurfaceClass(difference.LeftKind)">@GetStructuredXmlDisplayValue(difference.LeftValue, difference.LeftKind)</div>
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            <div class="@GetStructuredXmlSurfaceClass(difference.RightKind)">@GetStructuredXmlDisplayValue(difference.RightValue, difference.RightKind)</div>
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                }
+                                                                            </tbody>
+                                                                        </table>
+                                                                    </div>
+                                                                </div>
+                                                            }
+
+                                                            @foreach (var tableDifference in ExplorerState.Comparison.StructuredXmlComparison.TableDifferences)
+                                                            {
+                                                                <MudPaper Class="xml-table-card xml-structured-table-card">
+                                                                    <MudStack Spacing="2">
+                                                                        <div>
+                                                                            <MudText Typo="Typo.subtitle1">@tableDifference.Title</MudText>
+                                                                            <MudText Typo="Typo.caption" Class="muted-text">@BuildStructuredXmlTableSubtitle(tableDifference)</MudText>
+                                                                        </div>
+
+                                                                        @if (tableDifference.ColumnsChanged)
+                                                                        {
+                                                                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                                                                The extracted column labels differ between these files, so each side keeps its own labels below.
+                                                                            </MudAlert>
+                                                                        }
+
+                                                                        @if (tableDifference.Rows.Count == 0)
+                                                                        {
+                                                                            <MudText Typo="Typo.body2" Class="muted-text">
+                                                                                The structured columns changed, but no row-level differences were detected for this section.
+                                                                            </MudText>
+                                                                        }
+                                                                        else
+                                                                        {
+                                                                            <div class="xml-structured-wrapper">
+                                                                                <table class="xml-structured-diff-table">
+                                                                                    <thead>
+                                                                                        <tr>
+                                                                                            <th>Status</th>
+                                                                                            <th>Current file</th>
+                                                                                            <th>Compared file</th>
+                                                                                        </tr>
+                                                                                    </thead>
+                                                                                    <tbody>
+                                                                                        @foreach (var row in tableDifference.Rows)
+                                                                                        {
+                                                                                            <tr>
+                                                                                                <td class="xml-structured-status-cell">
+                                                                                                    <span class="@GetStructuredXmlStatusClass(row.LeftKind, row.RightKind)">
+                                                                                                        @GetStructuredXmlStatusLabel(row.LeftKind, row.RightKind)
+                                                                                                    </span>
+                                                                                                </td>
+                                                                                                <td>
+                                                                                                    <div class="@GetStructuredXmlSurfaceClass(row.LeftKind)">
+                                                                                                        @if (row.LeftKind == SolutionDiffCellKind.Empty)
+                                                                                                        {
+                                                                                                            <span class="xml-structured-empty-text">Not present</span>
+                                                                                                        }
+                                                                                                        else
+                                                                                                        {
+                                                                                                            <div class="xml-structured-value-list">
+                                                                                                                @foreach (var value in row.LeftValues)
+                                                                                                                {
+                                                                                                                    <div class="xml-structured-value-item">
+                                                                                                                        <span class="xml-structured-value-label">@value.Label</span>
+                                                                                                                        <span class="xml-structured-value-text">@value.Value</span>
+                                                                                                                    </div>
+                                                                                                                }
+                                                                                                            </div>
+                                                                                                        }
+                                                                                                    </div>
+                                                                                                </td>
+                                                                                                <td>
+                                                                                                    <div class="@GetStructuredXmlSurfaceClass(row.RightKind)">
+                                                                                                        @if (row.RightKind == SolutionDiffCellKind.Empty)
+                                                                                                        {
+                                                                                                            <span class="xml-structured-empty-text">Not present</span>
+                                                                                                        }
+                                                                                                        else
+                                                                                                        {
+                                                                                                            <div class="xml-structured-value-list">
+                                                                                                                @foreach (var value in row.RightValues)
+                                                                                                                {
+                                                                                                                    <div class="xml-structured-value-item">
+                                                                                                                        <span class="xml-structured-value-label">@value.Label</span>
+                                                                                                                        <span class="xml-structured-value-text">@value.Value</span>
+                                                                                                                    </div>
+                                                                                                                }
+                                                                                                            </div>
+                                                                                                        }
+                                                                                                    </div>
+                                                                                                </td>
+                                                                                            </tr>
+                                                                                        }
+                                                                                    </tbody>
+                                                                                </table>
+                                                                            </div>
+                                                                        }
+                                                                    </MudStack>
+                                                                </MudPaper>
+                                                            }
+                                                        }
+                                                    </MudStack>
+                                                </MudPaper>
+                                            }
+
+                                            @if (!ExplorerState.Comparison.HasDifferences)
+                                            {
+                                                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                                                    No differences were found between these two files. The full files are still shown below for verification.
+                                                </MudAlert>
+                                            }
+
+                                            <MudText Typo="Typo.caption" Class="muted-text">
+                                                Current file is shown on the left. The compared file is shown on the right.
+                                            </MudText>
+
+                                            <div class="compare-panel-actions">
+                                                <MudButton Variant="Variant.Outlined"
+                                                           Color="Color.Primary"
+                                                           StartIcon="@(ExplorerState.IsComparisonExpanded ? Icons.Material.Filled.FullscreenExit : Icons.Material.Filled.Fullscreen)"
+                                                           OnClick="ToggleComparisonExpanded">
+                                                    @(ExplorerState.IsComparisonExpanded ? "Shrink" : "Expand")
+                                                </MudButton>
+                                            </div>
+
+                                            <div class="file-compare-wrapper">
+                                                <table class="file-compare-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th colspan="2">
+                                                                <div class="file-compare-header">
+                                                                    <span class="file-compare-header-title">@ExplorerState.Comparison.LeftFile.Name</span>
+                                                                    <span class="file-compare-header-path">@ExplorerState.Comparison.LeftFile.RelativePath</span>
+                                                                </div>
+                                                            </th>
+                                                            <th colspan="2">
+                                                                <div class="file-compare-header">
+                                                                    <span class="file-compare-header-title">@ExplorerState.Comparison.RightFile.Name</span>
+                                                                    <span class="file-compare-header-path">@ExplorerState.Comparison.RightFile.RelativePath</span>
+                                                                </div>
+                                                            </th>
+                                                        </tr>
+                                                        <tr>
+                                                            <th class="file-compare-line-col">Line</th>
+                                                            <th class="file-compare-content-col">Current file</th>
+                                                            <th class="file-compare-line-col">Line</th>
+                                                            <th class="file-compare-content-col">Compared file</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach (var row in ExplorerState.Comparison.Rows)
+                                                        {
+                                                            <tr>
+                                                                <td class="@GetCompareLineNumberClass(row.LeftKind)">@FormatLineNumber(row.LeftLineNumber)</td>
+                                                                <td class="@GetCompareCellClass(row.LeftKind)">@row.LeftText</td>
+                                                                <td class="@GetCompareLineNumberClass(row.RightKind)">@FormatLineNumber(row.RightLineNumber)</td>
+                                                                <td class="@GetCompareCellClass(row.RightKind)">@row.RightText</td>
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        }
+                                    </MudStack>
+                                </MudPaper>
+
+                                @if (ExplorerState.SelectedFile.IsXml && ExplorerState.SelectedFile.XmlPreview is not null)
+                                {
+                                    <div>
+                                        <MudText Typo="Typo.h6">XML summary</MudText>
+                                        <div class="solution-summary-grid">
+                                            @foreach (var summaryItem in ExplorerState.SelectedFile.XmlPreview.Summary)
+                                            {
+                                                <MudPaper Class="solution-summary-card">
+                                                    <MudText Typo="Typo.caption" Class="muted-text">@summaryItem.Label</MudText>
+                                                    <MudText Typo="Typo.body2">@summaryItem.Value</MudText>
+                                                </MudPaper>
+                                            }
+                                        </div>
+                                    </div>
+
+                                    @if (ExplorerState.SelectedFile.XmlPreview.Tables.Count == 0)
+                                    {
+                                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                            This XML file does not have a tabular section to show yet, but the prettified raw XML is still available below.
+                                        </MudAlert>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var table in ExplorerState.SelectedFile.XmlPreview.Tables)
+                                        {
+                                            <MudPaper Class="xml-table-card">
+                                                <MudText Typo="Typo.h6">@table.Title</MudText>
+                                                <div class="xml-table-wrapper">
+                                                    <table class="xml-data-table">
+                                                        <thead>
+                                                            <tr>
+                                                                @foreach (var column in table.Columns)
+                                                                {
+                                                                    <th>@column</th>
+                                                                }
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            @foreach (var row in table.Rows)
+                                                            {
+                                                                <tr>
+                                                                    @foreach (var cell in row.Cells)
+                                                                    {
+                                                                        <td>@cell</td>
+                                                                    }
+                                                                </tr>
+                                                            }
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </MudPaper>
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                                        This file is not XML, so the preview falls back to plain text.
+                                    </MudAlert>
+                                }
+
+                                <MudExpansionPanels>
+                                    <MudExpansionPanel Text="@(ExplorerState.SelectedFile.IsXml ? "Raw XML (pretty printed)" : "Raw file preview")">
+                                        <pre class="script-log script-log--colored xml-raw-preview">@ExplorerState.SelectedFile.ContentPreview</pre>
+                                    </MudExpansionPanel>
+                                </MudExpansionPanels>
+                            </MudStack>
+                        </MudPaper>
+                    }
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    }
+</MudStack>
+
+@code {
+    [SupplyParameterFromQuery(Name = "source")]
+    public string? Source { get; set; }
+
+    [SupplyParameterFromQuery(Name = "folder")]
+    public string? Folder { get; set; }
+
+    [SupplyParameterFromQuery(Name = "file")]
+    public string? File { get; set; }
+
+    private List<PowerPlatformEnvironmentOptions> AvailableEnvironments = [];
+
+    private bool UseWorkbenchSource =>
+        string.Equals(Source, "workbench", StringComparison.OrdinalIgnoreCase);
+
+    private string ExplorerHeading => UseWorkbenchSource ? "Unpacked Solutions" : "Solution Explorer";
+    private string ExplorerSubtitle => UseWorkbenchSource
+        ? "Browse the unpacked solution folders stored inside the workbench app and open XML files in a more readable layout."
+        : "Browse the unpacked solution folders in your connected ALM repo and open XML files in a more readable layout.";
+    private string BackButtonHref => UseWorkbenchSource ? "/tenant-solutions" : "/";
+    private string BackButtonLabel => UseWorkbenchSource ? "Back to tenant solutions" : "Back to upload";
+    private string PrimaryRootLabel => UseWorkbenchSource ? "Workbench app root" : "Configured repo";
+    private string SecondaryRootLabel => UseWorkbenchSource ? "Unpacked root" : "Solutions root";
+    private string RootFolderName => UseWorkbenchSource ? "unpacked" : "solutions";
+    private MarkupString PreviewPanelInfoText => new(UseWorkbenchSource
+        ? "The explorer only reads files inside the workbench&rsquo;s <strong>App_Data\\Unpacked</strong> folder."
+        : "The explorer only reads files inside the configured external repo&rsquo;s <strong>solutions</strong> folder.");
+    private string CurrentFolderLabel => ExplorerState.GetCurrentFolderLabel(RootFolderName);
+    private bool ShowPackPanel => ExplorerState.ShowPackPanel(UseWorkbenchSource);
+    private IReadOnlyList<SolutionExplorerItem> TopLevelSolutionFolders => ExplorerState.GetTopLevelSolutionFolders();
+    private const string DefaultPackPackageType = "Unmanaged";
+    private bool DisableCompareButton => ExplorerState.SelectedFile is null || ExplorerState.CompareCandidates.Count == 0 || string.IsNullOrWhiteSpace(ExplorerState.SelectedCompareFilePath);
+    private string DisplayPackOutputPath => string.IsNullOrWhiteSpace(ExplorerState.PackResult?.OutputZipPath) ? "The script did not report an output zip path." : ExplorerState.PackResult.OutputZipPath;
+
+    protected override void OnParametersSet()
+    {
+        ExplorerState.LoadExplorerState(Folder, File, UseWorkbenchSource);
+    }
+
+    protected override void OnInitialized()
+    {
+        var options = PowerPlatformOptionsAccessor.Value;
+        AvailableEnvironments = options.Environments ?? [];
+    }
+
+    private async Task OpenImportDialogAsync(string solutionFolderPath, string solutionFolderName)
+    {
+        var parameters = new DialogParameters<SolutionImportDialog>
+        {
+            { x => x.SolutionFolderPath, solutionFolderPath },
+            { x => x.SolutionFolderName, solutionFolderName },
+            { x => x.AvailableEnvironments, AvailableEnvironments },
+            { x => x.ExplorerState, ExplorerState }
+        };
+
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small };
+        var dialog = await DialogService.ShowAsync<SolutionImportDialog>("Import Solution", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is not null && !result.Canceled)
+        {
+            Snackbar.Add(result.Data?.ToString() ?? "Solution imported successfully.", Severity.Success);
+        }
+    }
+
+
+    private async Task RefreshCurrentView() => await ExplorerState.RefreshCurrentViewAsync();
+    private void RunComparison() => ExplorerState.RunComparison();
+    private void ToggleComparisonExpanded() => ExplorerState.ToggleComparisonExpanded();
+    private void OpenFolder(string? path) => ExplorerState.OpenFolder(path, s => Navigation.NavigateTo(s));
+    private void OpenItem(SolutionExplorerItem item) => ExplorerState.OpenItem(item, s => Navigation.NavigateTo(s), UseWorkbenchSource);
+
+    private async Task RunPackSolutionAsync(string path)
+    {
+        var logProgress = new Progress<AlmLogLineEvent>(_ => StateHasChanged());
+        await ExplorerState.RunPackSolutionAsync(path, logProgress);
+
+        if (ExplorerState.PackResult is not null)
+        {
+            Snackbar.Add(
+                ExplorerState.PackResult.Success
+                    ? BuildPackSuccessSnackbarMessage(ExplorerState.PackResult)
+                    : BuildPackFailureSnackbarMessage(ExplorerState.PackResult.SolutionName),
+                ExplorerState.PackResult.Success ? Severity.Success : Severity.Error);
+        }
+    }
+
+    private async Task DeleteUnpackedFolderAsync(SolutionExplorerItem item)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Delete the local unpacked folder '{item.Name}'? This removes it from App_Data\\Unpacked and cannot be undone.");
+        if (confirmed)
+        {
+            await ExplorerState.DeleteUnpackedFolderAsync(item);
+            Snackbar.Add($"Deleted unpacked folder '{item.Name}'.", Severity.Success);
+        }
+    }
+
+    private bool CanPackTopLevelSolutionFolder(SolutionExplorerItem item) => item.IsDirectory && TopLevelSolutionFolders.Any(f => string.Equals(f.RelativePath, item.RelativePath, StringComparison.OrdinalIgnoreCase));
+    private bool CanDeleteUnpackedRootFolder(SolutionExplorerItem item) => UseWorkbenchSource && ExplorerState.IsExplorerRoot() && item.IsDirectory;
+    private bool IsPackingSolution(string path) => ExplorerState.IsPacking && ExplorerState.PackResult?.SolutionName.Contains(System.IO.Path.GetFileName(path)) == true;
+    private string BuildPackStatusMessage()
+    {
+        var name = ExplorerState.PackResult?.SolutionName ?? "the selected solution";
+        return ExplorerState.IsPacking
+            ? $"Packing '{name}' as an unmanaged solution. Output will appear below as the script progresses."
+            : ExplorerState.PackResult?.Success == true
+                ? $"Packed '{name}' successfully. The zip was written to your Downloads folder."
+                : $"Packing '{name}' failed. Review the output below.";
+    }
+
+    private static string BuildPackSuccessSnackbarMessage(SolutionPackResult result) =>
+        $"Packed '{result.SolutionName}' successfully. The zip was saved to {(string.IsNullOrWhiteSpace(result.OutputZipPath) ? "your Downloads folder" : $"Downloads as '{System.IO.Path.GetFileName(result.OutputZipPath)}'")}.";
+
+    private static string BuildPackFailureSnackbarMessage(string name) => $"Packing '{name}' failed. Review the pack log for details.";
+    private string GetExplorerRowClass(SolutionExplorerItem item) => !item.IsDirectory && ExplorerState.SelectedFile is not null && string.Equals(item.RelativePath, ExplorerState.SelectedFile.RelativePath, StringComparison.OrdinalIgnoreCase) ? "explorer-row explorer-row--selected" : "explorer-row";
+    private string GetPackLogLineClass(AlmLogLineEvent entry) => ClassifyPackLogLine(entry.Line, entry.FromErrorStream) switch { PackLogLineKind.Success => "log-line log-line--success", PackLogLineKind.Error => "log-line log-line--error", _ => "log-line log-line--neutral" };
+    private static PackLogLineKind ClassifyPackLogLine(string line, bool fromErrorStream)
+    {
+        if (fromErrorStream) return PackLogLineKind.Error;
+        var trimmed = line.Trim();
+        if (trimmed.Length == 0) return PackLogLineKind.Neutral;
+        foreach (var token in new[] { "error", "failed", "not found", "invalid", "out of range", "must be", "exception" })
+            if (trimmed.Contains(token, StringComparison.OrdinalIgnoreCase)) return PackLogLineKind.Error;
+        return trimmed.StartsWith("SolutionPackager found at:", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith("Selected solution:", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith("Source folder:", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith("Output zip:", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith("Packed solution created at:", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "Done.", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains("created successfully", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains("Continuing...", StringComparison.OrdinalIgnoreCase) ? PackLogLineKind.Success : PackLogLineKind.Neutral;
+    }
+
+    private static string BuildItemSubtitle(SolutionExplorerItem item) =>
+        item.IsDirectory
+            ? $"{item.Kind} · {(item.DirectChildCount is null ? "Folder" : $"{item.DirectChildCount:N0} items")}"
+            : $"{item.Kind} · {FormatFileSize(item.SizeBytes ?? 0)}";
+
+    private static string GetCompareCellClass(SolutionDiffCellKind kind) => kind switch { SolutionDiffCellKind.Added => "file-compare-cell file-compare-cell--added", SolutionDiffCellKind.Removed => "file-compare-cell file-compare-cell--removed", SolutionDiffCellKind.Empty => "file-compare-cell file-compare-cell--empty", _ => "file-compare-cell" };
+    private string GetComparePanelClass() => ExplorerState.IsComparisonExpanded ? "xml-table-card compare-panel-card compare-panel-card--expanded" : "xml-table-card compare-panel-card";
+    private string GetComparePanelStackClass() => ExplorerState.IsComparisonExpanded ? "compare-panel-stack compare-panel-stack--expanded" : "compare-panel-stack";
+    private static string GetCompareLineNumberClass(SolutionDiffCellKind kind) => kind switch { SolutionDiffCellKind.Added => "file-compare-line-number file-compare-line-number--added", SolutionDiffCellKind.Removed => "file-compare-line-number file-compare-line-number--removed", SolutionDiffCellKind.Empty => "file-compare-line-number file-compare-line-number--empty", _ => "file-compare-line-number" };
+    private static string GetStructuredXmlSurfaceClass(SolutionDiffCellKind kind) => kind switch { SolutionDiffCellKind.Added => "xml-structured-surface xml-structured-surface--added", SolutionDiffCellKind.Removed => "xml-structured-surface xml-structured-surface--removed", SolutionDiffCellKind.Empty => "xml-structured-surface xml-structured-surface--empty", _ => "xml-structured-surface" };
+    private static string GetStructuredXmlDisplayValue(string value, SolutionDiffCellKind kind) => kind == SolutionDiffCellKind.Empty || string.IsNullOrWhiteSpace(value) ? "Not present" : value;
+    private static string GetStructuredXmlStatusLabel(SolutionDiffCellKind left, SolutionDiffCellKind right) => left == SolutionDiffCellKind.Empty ? "Added" : right == SolutionDiffCellKind.Empty ? "Removed" : "Changed";
+    private static string GetStructuredXmlStatusClass(SolutionDiffCellKind left, SolutionDiffCellKind right) => left == SolutionDiffCellKind.Empty ? "xml-structured-status xml-structured-status--added" : right == SolutionDiffCellKind.Empty ? "xml-structured-status xml-structured-status--removed" : "xml-structured-status xml-structured-status--changed";
+    private static string BuildStructuredXmlTableSubtitle(XmlStructuredTableDifference diff)
+    {
+        var changed = diff.Rows.Count(r => r.LeftKind != SolutionDiffCellKind.Empty && r.RightKind != SolutionDiffCellKind.Empty);
+        var added = diff.Rows.Count(r => r.LeftKind == SolutionDiffCellKind.Empty);
+        var removed = diff.Rows.Count(r => r.RightKind == SolutionDiffCellKind.Empty);
+        var parts = new List<string>();
+        if (changed > 0) parts.Add($"{changed:N0} changed");
+        if (added > 0) parts.Add($"{added:N0} added");
+        if (removed > 0) parts.Add($"{removed:N0} removed");
+        if (diff.ColumnsChanged) parts.Add("column labels changed");
+        return parts.Count == 0 ? "No row-level differences were detected in this structured view." : string.Join(" · ", parts);
+    }
+
+    private static Color GetItemIconColor(SolutionExplorerItem item) => !item.IsDirectory && item.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? Color.Primary : Color.Default;
+    private static string FormatLineNumber(int? line) => line?.ToString() ?? string.Empty;
+    private static string FormatFileSize(long bytes) => bytes >= 1048576 ? $"{bytes / 1048576.0:0.0} MB" : $"{Math.Max(bytes / 1024.0, 0.1):0.0} KB";
+
+    private enum PackLogLineKind { Neutral, Success, Error }
+}

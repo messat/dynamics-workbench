@@ -1,0 +1,29 @@
+# Visual Studio / editor files
+.vs/
+.vscode/
+.idea/
+.claude/
+.codex/
+.agents/
+.VSCodeCounter/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+
+# .NET build outputs
+**/bin/
+**/obj/
+TestResults/
+
+# Local runtime artifacts
+src/Dynamics365Workbench/App_Data/
+*.zip
+*.log
+*.tmp
+*.temp
+
+# OS files
+Thumbs.db
+.DS_Store

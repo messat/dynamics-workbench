@@ -1,0 +1,553 @@
+﻿@page "/"
+@using Microsoft.JSInterop
+@using Dynamics365Workbench.Services.ExportSolutionState
+@using Dynamics365Workbench.Services.ConfigurationValidation
+@using Dynamics365Workbench.Services.LogLineProcessing
+@using Dynamics365Workbench.Services.FileAndFormat
+@using Dynamics365Workbench.Services.SolutionExplorerNavigation
+@using Dynamics365Workbench.Services.AlmAutomation
+@inject IAlmAutomationService AutomationService
+@inject IOptions<AlmAutomationOptions> AutomationOptions
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject IExportSolutionStateService ExportState
+@inject IConfigurationValidationService ConfigValidator
+@inject ILogLineProcessingService LogProcessor
+@inject IFileAndFormatService FileFormatter
+@inject ISolutionExplorerNavigationService SolutionNavigation
+
+<PageTitle>D365 Workbench</PageTitle>
+
+<MudStack Spacing="4">
+    <MudPaper Class="section-card process-journey-card">
+        <MudStack Spacing="3">
+            <div class="process-journey-header">
+                <div>
+                    <MudText Typo="Typo.overline" Class="process-journey-eyebrow">Solution Workflow</MudText>
+                    <MudText Typo="Typo.h5">Workbench process flow</MudText>
+                  
+                </div>
+
+                <span class="process-status-pill">@ProcessStatusLabel</span>
+            </div>
+
+            <div class="process-journey-scroll" role="list" aria-label="Solution promotion workflow">
+                <div class="process-journey-steps">
+                    @for (var i = 0; i < JourneyStages.Length; i++)
+                    {
+                        var stage = JourneyStages[i];
+                        var isCurrent = i == CurrentJourneyStageIndex;
+
+                        <div class="@GetJourneyStageClass(i)"
+                             role="listitem"
+                             aria-current="@(isCurrent ? "step" : null)">
+                            <div class="process-stage-indicator">
+                                <span class="process-stage-dot" aria-hidden="true"></span>
+                            </div>
+
+                            <div class="process-stage-copy">
+                                <span class="process-stage-title">@stage.Title</span>
+                                <span class="process-stage-helper">@stage.HelperText</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </MudStack>
+    </MudPaper>
+
+    <MudGrid Spacing="4" Class="home-grid">
+        <MudItem xs="12" lg="7" Class="home-grid-main-panel">
+            <MudPaper Class="hero-panel workflow-hero-panel">
+                <div>
+                    <span class="hero-label">Step 1 of 4</span>
+
+                    <MudText Typo="Typo.h3" Class="hero-title">
+                        Export Solution
+                    </MudText>
+
+                    <MudStack Row="true" Spacing="2" Class="hero-chips">
+                        <span class="hero-pill">Export solutions to DevOps</span>
+                        <span class="hero-pill">View solutions from DevOps</span>
+                        <span class="hero-pill">Compare environments</span>
+                        <span class="hero-pill">Import solutions</span>
+                    </MudStack>
+
+                    <div class="home-hero-brand home-hero-brand--lower">
+                        <img src="/images/workbench.svg"
+                             alt="Dynamics Workbench"
+                             class="home-hero-brand-image" />
+                    </div>
+                </div>
+
+                <div class="workflow-phase-summary">
+                    <div class="workflow-phase-summary-item">
+                        <MudText Typo="Typo.caption" Class="process-summary-label">How it works</MudText>
+                        <MudText Typo="Typo.h6">Export solution</MudText>
+                        <MudText Typo="Typo.body2" Class="muted-text">
+                            Export solutions to DevOps from one workspace.
+                        </MudText>
+                    </div>
+
+                    <div class="workflow-phase-summary-item">
+                        <MudText Typo="Typo.caption" Class="process-summary-label">Step 2</MudText>
+                        <MudText Typo="Typo.h6">View solutions</MudText>
+                        <MudText Typo="Typo.body2">
+                            View solution output from DevOps and inspect the files.
+                        </MudText>
+                    </div>
+
+                    <div class="workflow-phase-summary-item">
+                        <MudText Typo="Typo.caption" Class="process-summary-label">Step 3</MudText>
+                        <MudText Typo="Typo.h6">Compare environments</MudText>
+                        <MudText Typo="Typo.body2">
+                            Compare environments before moving the solution forward.
+                        </MudText>
+                    </div>
+
+                    <div class="workflow-phase-summary-item">
+                        <MudText Typo="Typo.caption" Class="process-summary-label">Step 4</MudText>
+                        <MudText Typo="Typo.h6">Import solution</MudText>
+                        <MudText Typo="Typo.body2">
+                            Import the validated solution into the next environment.
+                        </MudText>
+                    </div>
+                </div>
+
+                <div class="workflow-snake-panel" aria-label="Animated workflow path">
+                    <svg viewBox="0 0 1200 260" class="workflow-snake-svg" aria-hidden="true" preserveAspectRatio="none">
+                        <path class="workflow-snake-path-base"
+                              pathLength="100"
+                              d="M 55 160 C 145 55, 250 55, 330 160 S 520 255, 610 160 S 800 55, 890 160 S 1070 255, 1145 150" />
+                        <path class="workflow-snake-path-fill"
+                              pathLength="100"
+                              d="M 55 160 C 145 55, 250 55, 330 160 S 520 255, 610 160 S 800 55, 890 160 S 1070 255, 1145 150" />
+                        <path class="workflow-snake-path-flow"
+                              pathLength="100"
+                              d="M 55 160 C 145 55, 250 55, 330 160 S 520 255, 610 160 S 800 55, 890 160 S 1070 255, 1145 150" />
+                    </svg>
+
+                    @for (var i = 0; i < JourneyStages.Length; i++)
+                    {
+                        <div class="@GetSnakeStepClass(i)">
+                            <span class="workflow-snake-step-title">@JourneyStages[i].Title</span>
+                        </div>
+                    }
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="5" Class="home-grid-side-panel">
+            <MudPaper Class="upload-panel phase-action-panel">
+                <MudStack Spacing="3">
+                    <div>
+                        <MudText Typo="Typo.h5">Export solution</MudText>
+                    </div>
+
+                    <MudAlert Severity="@ConnectionSeverity"
+                              Variant="Variant.Outlined"
+                              Class="connection-status-alert">
+                        <div class="wrap-long-path">@ConnectionMessage</div>
+                    </MudAlert>
+
+                    <MudAlert Severity="Severity.Info"
+                              Variant="Variant.Outlined">
+                        This workflow prepares your solution changes to merge into the <strong>@TargetPullRequestBranch</strong> branch after a successful export.
+                    </MudAlert>
+
+                    <div>
+                        <MudText Typo="Typo.subtitle1">Solution package</MudText>
+                        <MudText Typo="Typo.body2" Class="muted-text">
+                            Upload the exported unmanaged <strong>.zip</strong> file for this solution.
+                        </MudText>
+                    </div>
+
+                    <MudPaper Class="@DropZoneClass">
+                        <InputFile OnChange="OnFileSelected" accept=".zip,application/zip" class="upload-input" />
+
+                        <MudStack AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@Icons.Material.Filled.UploadFile" Size="Size.Large" Color="Color.Primary" />
+                            <MudText Typo="Typo.h6">Drop exported solution package</MudText>
+                            <MudText Typo="Typo.body2" Class="muted-text">
+                                Click anywhere in this panel to browse for the latest unmanaged export.
+                            </MudText>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary">
+                                Select exported solution
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+
+                    @* Shown when the picked file is not a .zip *@
+                    @if (ExportState.RejectedUploadName is not null)
+                    {
+                        <MudAlert Severity="Severity.Warning"
+                                  Variant="Variant.Outlined"
+                                  Class="upload-type-alert"
+                                  ShowCloseIcon="true"
+                                  CloseIconClicked="DismissUploadTypeWarning">
+                            <MudStack Spacing="1">
+                                <MudText Typo="Typo.body2">
+                                    This workspace accepts exported unmanaged Power Platform solution packages as <strong>.zip</strong> files only.
+                                </MudText>
+                                <MudText Typo="Typo.caption" Class="muted-text">
+                                    Selected file: <strong>@ExportState.RejectedUploadName</strong>
+                                </MudText>
+                            </MudStack>
+                        </MudAlert>
+                    }
+
+                    @if (ExportState.SelectedFile is not null)
+                    {
+                        <MudPaper Class="selection-summary">
+                            <MudText Typo="Typo.subtitle2">Selected package</MudText>
+                            <MudText Typo="Typo.body2">@ExportState.SelectedFile.Name</MudText>
+                            <MudText Typo="Typo.caption" Class="muted-text">
+                                @FileFormatter.FormatFileSize(ExportState.SelectedFile.Size) ready to upload
+                            </MudText>
+                        </MudPaper>
+                    }
+
+                    <MudTextField Label="Commit message"
+                                  Variant="Variant.Outlined"
+                                  HelperText="Optional. This message is passed to the automation when it creates the DevOps commit. Leave blank to use the default message."
+                                  @bind-Value="ExportState.CommitMessage" />
+
+                    <MudButton Disabled="@DisableUploadButton"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.PlayArrow"
+                               OnClick="RunUploadAsync">
+                        @(ExportState.IsUploading ? "Starting export workflow..." : "Start export solution")
+                    </MudButton>
+
+                    @if (ExportState.IsUploading)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* Live log and run summary, shown while the script runs and after it finishes *@
+    @if (ExportState.ShouldShowResult)
+    {
+        <div @ref="_executionResultSection">
+            <MudPaper Class="section-card result-card">
+                <MudStack Spacing="3">
+                    <div>
+                        <MudText Typo="Typo.h5">Execution Log and Run Summary</MudText>
+                        <MudText Typo="Typo.body2" Class="muted-text">
+                            This section is brought into view automatically while the workflow runs so you can follow the live execution log.
+                        </MudText>
+                    </div>
+
+                    @if (ExportState.IsUploading)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                            The export workflow is running. Execution output appears below in real time while the automation progresses.
+                        </MudAlert>
+                    }
+                    else if (ExportState.Result is not null)
+                    {
+                        <MudAlert Severity="@(ExportState.Result.Success ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
+                            @(ExportState.Result.Success
+                                ? "The export workflow completed successfully. Review the summary and execution log below."
+                                : "The export workflow returned an error. Review the execution log below.")
+                        </MudAlert>
+                    }
+
+                    @if (ExportState.Result is not null)
+                    {
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" md="4">
+                                <MudPaper Class="solution-summary-card">
+                                    <MudText Typo="Typo.caption" Class="muted-text">Saved zip</MudText>
+                                    <MudText Typo="Typo.body2" Class="wrap-long-path">@ExportState.Result.ZipPath</MudText>
+                                </MudPaper>
+                            </MudItem>
+
+                            <MudItem xs="12" md="4">
+                                <MudPaper Class="solution-summary-card">
+                                    <MudText Typo="Typo.caption" Class="muted-text">ALM repo</MudText>
+                                    <MudText Typo="Typo.body2" Class="wrap-long-path">@ExportState.Result.RepositoryRoot</MudText>
+                                </MudPaper>
+                            </MudItem>
+
+                            <MudItem xs="12" md="4">
+                                <MudPaper Class="solution-summary-card">
+                                    <MudText Typo="Typo.caption" Class="muted-text">Branch used</MudText>
+                                    <MudText Typo="Typo.body2">@(ExportState.Result.BranchName ?? "Not returned by script")</MudText>
+                                </MudPaper>
+                            </MudItem>
+                        </MudGrid>
+
+                        @if (!string.IsNullOrWhiteSpace(ExportState.Result.SolutionFolder))
+                        {
+                            <MudPaper Class="solution-summary-card">
+                                <MudText Typo="Typo.caption" Class="muted-text">Unpacked solution folder</MudText>
+                                <MudText Typo="Typo.body2" Class="wrap-long-path">@ExportState.Result.SolutionFolder</MudText>
+                            </MudPaper>
+                        }
+
+                        @if (CanOpenSolutionExplorer)
+                        {
+                            <MudStack Row="true" Spacing="2" Class="result-actions">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.FolderOpen"
+                                           Href="@LatestSolutionExplorerHref">
+                                    @(HasLatestSolutionFolderLink ? "Open unpacked folder" : "Open solution explorer")
+                                </MudButton>
+                            </MudStack>
+                        }
+                    }
+
+                    <MudExpansionPanels>
+                        <MudExpansionPanel Text="@(ExportState.IsUploading ? "Execution log (live)" : "Execution log")" @bind-Expanded="_executionLogPanelExpanded">
+                            <div @ref="_executionLogScrollPane" class="script-log script-log--colored execution-log-scroll">
+                                @if (ExportState.LiveLogLines.Count == 0 && ExportState.IsUploading)
+                                {
+                                    <div class="log-line log-line--neutral">Waiting for output from PowerShell…</div>
+                                }
+                                else if (ExportState.LiveLogLines.Count == 0 && ExportState.Result is not null)
+                                {
+                                    <div class="log-line log-line--neutral">@LogProcessor.FormatLogLineWithLinks("The script did not emit any console output.")</div>
+                                }
+                                else
+                                {
+                                    @foreach (var entry in ExportState.LiveLogLines)
+                                    {
+                                        <div class="@GetLogLineClass(entry.Line)">@LogProcessor.FormatLogLineWithLinks(entry.Line)</div>
+                                    }
+                                }
+                            </div>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                </MudStack>
+            </MudPaper>
+        </div>
+    }
+</MudStack>
+
+@code {
+    private const string TargetPullRequestBranch = "develop";
+
+    private static readonly WorkflowStage[] JourneyStages =
+    [
+        new("Export Solution", "Export solutions to DevOps"),
+        new("View Solutions", "View solution output from DevOps"),
+        new("Compare Environments", "Compare environments before import"),
+        new("Import Solution", "Import the validated solution")
+    ];
+
+    private AlmAutomationOptions _options = new();
+    private string? _configurationIssue;
+
+    // Page-only UI state. The workflow state (selected file, result, log lines) lives in ExportState.
+    private ElementReference _executionResultSection;
+    private ElementReference _executionLogScrollPane;
+    private bool _executionLogPanelExpanded = true;
+    private bool _shouldBringExecutionSectionIntoView;
+
+    private string DisplayRepositoryRoot =>
+        string.IsNullOrWhiteSpace(_options.RepositoryRoot) ? "Not configured" : _options.RepositoryRoot;
+
+    private Severity ConnectionSeverity => _configurationIssue is null ? Severity.Success : Severity.Warning;
+
+    private string ConnectionMessage =>
+        _configurationIssue ?? "Repository and automation script are ready";
+
+    private string DropZoneClass =>
+        ExportState.SelectedFile is null ? "upload-dropzone" : "upload-dropzone upload-dropzone--selected";
+
+    private bool DisableUploadButton =>
+        ExportState.IsUploadButtonDisabled || _configurationIssue is not null;
+
+    private bool CanOpenSolutionExplorer =>
+        _configurationIssue is null &&
+        ExportState.Result is not null;
+
+    private bool HasLatestSolutionFolderLink =>
+        !string.IsNullOrWhiteSpace(SolutionNavigation.GetLatestSolutionFolderRelativePath());
+
+    private string LatestSolutionExplorerHref =>
+        SolutionNavigation.BuildSolutionExplorerHref(ExportState.Result?.SolutionFolder);
+
+    private int CurrentJourneyStageIndex => ExportState.Result?.Success == true ? 1 : 0;
+
+    private string ProcessStatusLabel => $"Step {CurrentJourneyStageIndex + 1} active";
+
+    protected override void OnInitialized()
+    {
+        _options = AutomationOptions.Value;
+        _configurationIssue = ConfigValidator.ValidateExportConfiguration();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_shouldBringExecutionSectionIntoView || !ExportState.ShouldShowResult)
+        {
+            return;
+        }
+
+        _shouldBringExecutionSectionIntoView = false;
+        await ScrollExecutionSectionIntoViewAsync();
+    }
+
+    /// <summary>
+    /// User picked a file. Checks it is a .zip, stores it in ExportState,
+    /// and shows a warning if it is any other file type.
+    /// </summary>
+    private void OnFileSelected(InputFileChangeEventArgs args)
+    {
+        var isValidZip = args.FileCount > 0 && FileFormatter.IsZipFileName(args.File.Name);
+        var fileToSelect = isValidZip ? args.File : null;
+
+        ExportState.SetSelectedFile(fileToSelect, isValidZip);
+
+        if (!isValidZip && args.FileCount > 0)
+        {
+            Snackbar.Add(
+                "Only a .zip solution archive can be uploaded. Export your solution from Power Platform as a .zip, then try again.",
+                Severity.Warning);
+        }
+    }
+
+    /// <summary>
+    /// User closed the wrong-file-type warning.
+    /// </summary>
+    private void DismissUploadTypeWarning()
+    {
+        ExportState.DismissUploadTypeWarning();
+    }
+
+    /// <summary>
+    /// User clicked "Start export solution" button.
+    /// Checks the ALM repo configuration (IConfigurationValidationService), then calls
+    /// AlmAutomationService.ProcessSolutionAsync(), which saves the zip and runs Unpack-And-Push.ps1.
+    /// Log lines stream back through OnLiveLogLineAsync while the script runs, and the result
+    /// (success or failure, branch used and unpacked folder) is kept in IExportSolutionStateService.
+    /// </summary>
+    private async Task RunUploadAsync()
+    {
+        if (!ExportState.HasSelectedFile)
+        {
+            Snackbar.Add("Select an exported solution package before starting the export workflow.", Severity.Warning);
+            return;
+        }
+
+        _configurationIssue = ConfigValidator.ValidateExportConfiguration();
+        if (_configurationIssue is not null)
+        {
+            Snackbar.Add(_configurationIssue, Severity.Error);
+            return;
+        }
+
+        ExportState.StartUpload();
+
+        _executionLogPanelExpanded = true;
+        _shouldBringExecutionSectionIntoView = true;
+
+        try
+        {
+            // Each line PowerShell writes is passed to OnLiveLogLineAsync as it arrives.
+            var logProgress = new Progress<AlmLogLineEvent>(e => _ = OnLiveLogLineAsync(e));
+
+            var result = await AutomationService.ProcessSolutionAsync(
+                ExportState.SelectedFile!,  // Not null: HasSelectedFile was checked above
+                ExportState.CommitMessage,
+                logProgress);
+
+            ExportState.CompleteUpload(result);
+
+            Snackbar.Add(
+                result.Success
+                    ? "Export workflow completed successfully."
+                    : "Export workflow failed. Review the execution log for details.",
+                result.Success ? Severity.Success : Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            ExportState.FailUpload(ex.Message, ExportState.SelectedFile!, DisplayRepositoryRoot);
+
+            Snackbar.Add("The export workflow could not be completed.", Severity.Error);
+        }
+    }
+
+    /// <summary>
+    /// Called for each stdout or stderr line from the PowerShell process.
+    /// Adds the line to ExportState and scrolls the log panel to the bottom
+    /// so the latest output stays in view.
+    /// </summary>
+    private async Task OnLiveLogLineAsync(AlmLogLineEvent e)
+    {
+        await InvokeAsync(() =>
+        {
+            ExportState.AddLogLine(e);
+            StateHasChanged();
+        });
+
+        try
+        {
+            await JS.InvokeVoidAsync("workbenchScrollToEnd", _executionLogScrollPane);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private async Task ScrollExecutionSectionIntoViewAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("workbenchScrollIntoView", _executionResultSection);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private string GetLogLineClass(string line) =>
+        LogProcessor.GetLogLineClass(line, ExportState.Result?.Success ?? false);
+
+    private string GetJourneyStageClass(int index)
+    {
+        if (index < CurrentJourneyStageIndex)
+        {
+            return "process-stage process-stage--complete";
+        }
+
+        if (index == CurrentJourneyStageIndex)
+        {
+            return ExportState.IsUploading
+                ? "process-stage process-stage--active process-stage--uploading"
+                : "process-stage process-stage--active";
+        }
+
+        return "process-stage";
+    }
+
+    private string GetSnakeStepClass(int index)
+    {
+        if (index < CurrentJourneyStageIndex)
+        {
+            return $"workflow-snake-step workflow-snake-step--complete workflow-snake-step--{index + 1}";
+        }
+
+        if (index == CurrentJourneyStageIndex)
+        {
+            return $"workflow-snake-step workflow-snake-step--active workflow-snake-step--{index + 1}";
+        }
+
+        return $"workflow-snake-step workflow-snake-step--upcoming workflow-snake-step--{index + 1}";
+    }
+
+
+
+
+
+
+    private sealed record WorkflowStage(string Title, string HelperText);
+}

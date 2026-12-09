@@ -1,0 +1,286 @@
+@page "/tenant-solutions"
+@using Dynamics365Workbench.Services.TenantSolutions
+@using Dynamics365Workbench.Services.PowerPlatform
+@inject IOptions<PowerPlatformOptions> PowerPlatformOptionsAccessor
+@inject ITenantSolutionsStateService StateService
+@inject IPowerPlatformSolutionService PowerPlatformSolutionService
+@inject NavigationManager Navigation
+
+<PageTitle>Tenant Solutions</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true"
+              Justify="Justify.SpaceBetween"
+              AlignItems="AlignItems.Center"
+              Class="tenant-solutions-header">
+        <div>
+            <MudText Typo="Typo.h4" Class="mb-0">Tenant Solutions</MudText>
+            <MudText Typo="Typo.body2" Class="muted-text">
+                Connect to the configured Blacklight tenant and list Dataverse solutions for a target Power Platform environment.
+            </MudText>
+        </div>
+
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="LoadSolutionsAsync"
+                       Disabled="@(StateService.IsLoading || !CanConnect)">
+                @(StateService.IsLoading ? "Refreshing..." : "Refresh")
+            </MudButton>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.Upload"
+                       Href="/solution-explorer"
+                       Disabled="@(!CanConnect)">
+                Import
+            </MudButton>
+        </MudStack>
+    </MudStack>
+
+    <MudPaper Class="section-card">
+        <MudStack Spacing="3">
+            <div>
+                <MudText Typo="Typo.h6">Connection settings</MudText>
+                <MudText Typo="Typo.body2" Class="muted-text">
+                    Use the configured app registration to call Dataverse. You can override the environment URL here without changing configuration files.
+                </MudText>
+            </div>
+
+            <MudTextField T="string"
+                          Label="Environment URL"
+                          Placeholder="https://yourorg.crm.dynamics.com"
+                          Variant="Variant.Outlined"
+                          Immediate="true"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Language"
+                          HelperText="This overrides PowerPlatform:EnvironmentUrl for the current page session."
+                          @bind-Value="StateService.EnvironmentUrlInput" />
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="solution-summary-card">
+                        <MudText Typo="Typo.caption" Class="muted-text">Configured tenant</MudText>
+                        <MudText Typo="Typo.body2">@DisplayTenantId</MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="solution-summary-card">
+                        <MudText Typo="Typo.caption" Class="muted-text">Configured client</MudText>
+                        <MudText Typo="Typo.body2">@DisplayClientId</MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="solution-summary-card">
+                        <MudText Typo="Typo.caption" Class="muted-text">Connection status</MudText>
+                        <MudText Typo="Typo.body2">@ConnectionStatus</MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="solution-summary-card">
+                        <MudText Typo="Typo.caption" Class="muted-text">Last refresh</MudText>
+                        <MudText Typo="Typo.body2">@LastLoadedText</MudText>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudStack>
+    </MudPaper>
+
+    @if (MissingConfigurationKeys.Count > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+            Add these settings before connecting:
+            <strong>@string.Join(", ", MissingConfigurationKeys)</strong>.
+        </MudAlert>
+    }
+
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        The Azure app registration must also exist as an <strong>Application User</strong> in the target Dataverse environment with permission to read solutions.
+    </MudAlert>
+
+    @if (!string.IsNullOrWhiteSpace(StateService.ErrorMessage))
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+            @StateService.ErrorMessage
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="solution-summary-card">
+                <MudText Typo="Typo.caption" Class="muted-text">Environment URL</MudText>
+                <MudText Typo="Typo.body2" Class="tenant-wrap-text">@DisplayEnvironmentUrl</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="solution-summary-card">
+                <MudText Typo="Typo.caption" Class="muted-text">Environment name</MudText>
+                <MudText Typo="Typo.body2">@DisplayEnvironmentName</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="solution-summary-card">
+                <MudText Typo="Typo.caption" Class="muted-text">Loaded unmanaged</MudText>
+                <MudText Typo="Typo.body2">@StateService.Solutions.Count</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="solution-summary-card">
+                <MudText Typo="Typo.caption" Class="muted-text">Managed returned</MudText>
+                <MudText Typo="Typo.body2">@ManagedSolutionCount</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudPaper Class="section-card">
+        <MudStack Spacing="3">
+            <MudStack Row="true"
+                      Justify="Justify.SpaceBetween"
+                      AlignItems="AlignItems.Center"
+                      Class="tenant-solutions-toolbar">
+                <div>
+                    <MudText Typo="Typo.h6">Solutions in environment</MudText>
+                    <MudText Typo="Typo.body2" Class="muted-text">
+                        Loaded from the Dataverse <strong>solutions</strong> table for the environment above, showing unmanaged solutions only.
+                        Use <strong>Export</strong> to download the current unmanaged zip for a solution.
+                    </MudText>
+                </div>
+
+                <MudTextField T="string"
+                              Label="Filter solutions"
+                              Placeholder="Search by display name, unique name, or version"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Class="tenant-solution-search"
+                              @bind-Value="StateService.SearchText" />
+            </MudStack>
+
+            @if (StateService.IsLoading)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+            }
+
+            @if (!StateService.IsLoading && VisibleSolutions.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    @(StateService.Solutions.Count == 0
+                        ? "No unmanaged solutions have been loaded yet."
+                        : "No solutions match the current filter.")
+                </MudAlert>
+            }
+            else
+            {
+                <div class="tenant-solutions-table">
+                    <MudTable T="PowerPlatformSolutionSummary"
+                              Items="VisibleSolutions"
+                              Hover="true"
+                              Dense="true"
+                              Striped="true"
+                              Breakpoint="Breakpoint.Md">
+                        <HeaderContent>
+                            <MudTh>Name</MudTh>
+                            <MudTh>Unique name</MudTh>
+                            <MudTh>Version</MudTh>
+                            <MudTh>Type</MudTh>
+                            <MudTh>Modified</MudTh>
+                            <MudTh>Description</MudTh>
+                            <MudTh>Export</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Name">@context.DisplayName</MudTd>
+                            <MudTd DataLabel="Unique name">@context.UniqueName</MudTd>
+                            <MudTd DataLabel="Version">@context.Version</MudTd>
+                            <MudTd DataLabel="Type">
+                                <MudChip T="string"
+                                         Color="@(context.IsManaged ? Color.Secondary : Color.Primary)"
+                                         Variant="Variant.Outlined"
+                                         Size="Size.Small">
+                                    @(context.IsManaged ? "Managed" : "Unmanaged")
+                                </MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="Modified">@FormatTimestamp(context.ModifiedOn)</MudTd>
+                            <MudTd DataLabel="Description">
+                                <span class="tenant-solution-description">
+                                    @(string.IsNullOrWhiteSpace(context.Description) ? "—" : context.Description)
+                                </span>
+                            </MudTd>
+                            <MudTd DataLabel="Export">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Download"
+                                           Href="@BuildExportHref(context)"
+                                           Target="_blank"
+                                           Rel="noopener noreferrer"
+                                           Class="tenant-export-button">
+                                    Export
+                                </MudButton>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </div>
+            }
+        </MudStack>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private PowerPlatformOptions _options = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _options = PowerPlatformOptionsAccessor.Value;
+        StateService.EnvironmentUrlInput = _options.EnvironmentUrl;
+
+        if (StateService.CanConnect())
+        {
+            await LoadSolutionsAsync();
+        }
+    }
+
+    private IReadOnlyList<string> MissingConfigurationKeys => StateService.GetMissingConfigurationKeys();
+    private bool CanConnect => StateService.CanConnect();
+    private string DisplayEnvironmentUrl => StateService.GetDisplayEnvironmentUrl();
+    private string DisplayEnvironmentName => StateService.EnvironmentDisplayName ?? "Not loaded";
+    private string DisplayTenantId => StateService.GetDisplayTenantId(_options.TenantId);
+    private string DisplayClientId => StateService.GetDisplayClientId(_options.ClientId);
+    private string ConnectionStatus => StateService.GetConnectionStatus();
+    private string LastLoadedText => StateService.GetLastLoadedText();
+    private int ManagedSolutionCount => StateService.GetManagedSolutionCount();
+    private IReadOnlyList<PowerPlatformSolutionSummary> VisibleSolutions => StateService.GetVisibleSolutions();
+
+    private async Task LoadSolutionsAsync()
+    {
+        if (StateService.IsLoading || !CanConnect)
+        {
+            return;
+        }
+
+        StateService.ErrorMessage = null;
+        StateService.IsLoading = true;
+
+        try
+        {
+            StateService.EnvironmentDisplayName = await PowerPlatformSolutionService.GetEnvironmentDisplayNameAsync(StateService.EnvironmentUrlInput);
+            StateService.Solutions = (await PowerPlatformSolutionService.GetSolutionsAsync(StateService.EnvironmentUrlInput)).ToList();
+            StateService.LastLoadedAt = DateTimeOffset.Now;
+        }
+        catch (Exception ex)
+        {
+            StateService.Solutions.Clear();
+            StateService.ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            StateService.IsLoading = false;
+        }
+    }
+
+    private string BuildExportHref(PowerPlatformSolutionSummary solution) =>
+        StateService.BuildExportHref(solution, Navigation.BaseUri);
+
+    private string FormatTimestamp(DateTimeOffset? value) =>
+        StateService.FormatTimestamp(value);
+}

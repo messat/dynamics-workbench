@@ -1,0 +1,239 @@
+@using Dynamics365Workbench.Services.PowerPlatform
+@using Dynamics365Workbench.Services.SolutionExplorer
+@using Dynamics365Workbench.Services.Audit
+@using Dynamics365Workbench.Models
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <div>
+                <MudText Typo="Typo.h6">Import Solution</MudText>
+                <MudText Typo="Typo.body2" Class="muted-text">
+                    Select a target environment to import <strong>@SolutionFolderName</strong>
+                </MudText>
+            </div>
+
+            <MudSelect T="string"
+                       Label="Target Environment"
+                       Variant="Variant.Outlined"
+                       AnchorOrigin="Origin.BottomCenter"
+                       @bind-Value="SelectedEnvironmentId">
+                @foreach (var env in AvailableEnvironments)
+                {
+                    <MudSelectItem T="string" Value="@env.Id">
+                        <span><strong>@env.Name</strong> — @env.Url</span>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (IsImporting)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.body2" Class="muted-text">@ImportProgressMessage</MudText>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Disabled="@IsImporting">
+            Cancel
+        </MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   OnClick="Import"
+                   Disabled="@(string.IsNullOrWhiteSpace(SelectedEnvironmentId) || IsImporting)">
+            @(IsImporting ? "Importing..." : "Import")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Inject]
+    private IHttpContextAccessor HttpContextAccessor { get; set; } = null!;
+
+    [Inject]
+    private IPowerPlatformSolutionService SolutionService { get; set; } = null!;
+
+    [Inject]
+    private IAuditService AuditService { get; set; } = null!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
+    [Inject]
+    private ILogger<SolutionImportDialog> Logger { get; set; } = null!;
+
+    [Parameter]
+    public string SolutionFolderPath { get; set; } = string.Empty;
+
+    [Parameter]
+    public string SolutionFolderName { get; set; } = string.Empty;
+
+    [Parameter]
+    public List<PowerPlatformEnvironmentOptions> AvailableEnvironments { get; set; } = [];
+
+    [Parameter]
+    public ISolutionExplorerStateService ExplorerState { get; set; } = null!;
+
+    private string SelectedEnvironmentId = string.Empty;
+    private string ImportProgressMessage = string.Empty;
+    private bool IsImporting;
+
+    protected override void OnInitialized()
+    {
+        SelectedEnvironmentId = AvailableEnvironments.FirstOrDefault()?.Id ?? string.Empty;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task Import()
+    {
+        if (string.IsNullOrWhiteSpace(SolutionFolderPath) || string.IsNullOrWhiteSpace(SelectedEnvironmentId))
+        {
+            Snackbar.Add("Please select a solution folder and environment.", Severity.Warning);
+            return;
+        }
+
+        var selectedEnvironment = AvailableEnvironments.FirstOrDefault(e => e.Id == SelectedEnvironmentId);
+        if (selectedEnvironment == null)
+        {
+            Snackbar.Add("Selected environment not found.", Severity.Error);
+            return;
+        }
+
+        IsImporting = true;
+        ImportProgressMessage = "Packing solution...";
+
+        try
+        {
+            var logProgress = new Progress<AlmLogLineEvent>(_ => StateHasChanged());
+            await ExplorerState.RunPackSolutionAsync(SolutionFolderPath, logProgress);
+
+            if (ExplorerState.PackResult?.Success != true)
+            {
+                Snackbar.Add($"Failed to pack solution: {ExplorerState.PackResult?.SolutionName}", Severity.Error);
+                MudDialog.Close(DialogResult.Cancel());
+                return;
+            }
+
+            ImportProgressMessage = $"Importing solution to {selectedEnvironment.Name}...";
+            StateHasChanged();
+
+            if (string.IsNullOrWhiteSpace(ExplorerState.PackResult.OutputZipPath) ||
+                !System.IO.File.Exists(ExplorerState.PackResult.OutputZipPath))
+            {
+                Snackbar.Add("Packed solution file not found.", Severity.Error);
+                MudDialog.Close(DialogResult.Cancel());
+                return;
+            }
+
+            // STEP 1: Send import request to Dataverse
+            var solutionContent = await System.IO.File.ReadAllBytesAsync(ExplorerState.PackResult.OutputZipPath);
+
+            var importJobId = await SolutionService.ImportSolutionAsync(
+                solutionContent,
+                environmentUrlOverride: selectedEnvironment.Url);
+
+            Logger.LogInformation(
+                "Import job {ImportJobId} started for {SolutionName} in {EnvironmentName}",
+                importJobId,
+                ExplorerState.PackResult.SolutionName,
+                selectedEnvironment.Name);
+
+            string userId = "Unknown";
+
+            try
+            {
+                // The signed-in user comes from the HTTP context of the Blazor Server circuit
+                var httpContext = HttpContextAccessor?.HttpContext;
+                if (httpContext?.User != null)
+                {
+                    userId = httpContext.User.FindFirst("preferred_username")?.Value
+                        ?? httpContext.User.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress")?.Value
+                        ?? httpContext.User.FindFirst("name")?.Value
+                        ?? httpContext.User.Identity?.Name
+                        ?? "Unknown";
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Failed to get user from HttpContext");
+            }
+
+            // STEP 2: Create audit record with "InProgress" status
+            var audit = new SolutionImportAudit
+            {
+                UserId = userId,
+                EnvironmentName = selectedEnvironment.Name,
+                EnvironmentUrl = selectedEnvironment.Url,
+                SolutionName = ExplorerState.PackResult.SolutionName,
+                Timestamp = DateTime.UtcNow,
+                ImportStatus = "InProgress",
+                ImportJobId = importJobId
+            };
+            await AuditService.LogSolutionImportAsync(audit);
+
+            // STEP 3: Poll for job status
+            ImportProgressMessage = "Waiting for import to complete (this may take 5-10 minutes)...";
+            StateHasChanged();
+
+            var maxPollingAttempts = 120; // 60 minutes with 30-second intervals
+            var pollingInterval = TimeSpan.FromSeconds(30);
+            var pollCount = 0;
+
+            while (pollCount < maxPollingAttempts)
+            {
+                await Task.Delay(pollingInterval);
+                pollCount++;
+
+                ImportProgressMessage = $"Checking import status... (attempt {pollCount}/{maxPollingAttempts})";
+                StateHasChanged();
+
+                var jobStatus = await SolutionService.GetImportJobStatusAsync(
+                    importJobId,
+                    environmentUrlOverride: selectedEnvironment.Url);
+
+                if (jobStatus == null)
+                {
+                    Logger.LogWarning("Could not query import job status for {ImportJobId}", importJobId);
+                    continue;
+                }
+
+                ImportProgressMessage = $"Import progress: {jobStatus.Progress}% (attempt {pollCount}/{maxPollingAttempts})";
+                StateHasChanged();
+
+                // Progress 100 = Complete
+                if (jobStatus.Progress >= 100)
+                {
+                    // STEP 4: Update audit to Success
+                    await AuditService.UpdateSolutionImportAsync(audit.Id, "Success");
+                    Snackbar.Add($"✓ Solution successfully imported to {selectedEnvironment.Name}!", Severity.Success);
+                    MudDialog.Close(DialogResult.Ok($"Solution imported to {selectedEnvironment.Name}"));
+                    return;
+                }
+                // If progress is between 0-99, continue polling
+            }
+
+            // Polling timeout
+            await AuditService.UpdateSolutionImportAsync(
+                audit.Id,
+                "Timeout",
+                errorMessage: "Import did not complete within timeout period");
+            Snackbar.Add("Import is taking longer than expected. Please check the solution history in Dataverse.", Severity.Warning);
+            MudDialog.Close(DialogResult.Cancel());
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Import failed with exception");
+            Snackbar.Add($"✗ Import failed: {ex.Message}", Severity.Error);
+            MudDialog.Close(DialogResult.Cancel());
+        }
+        finally
+        {
+            IsImporting = false;
+            ImportProgressMessage = string.Empty;
+        }
+    }
+}
